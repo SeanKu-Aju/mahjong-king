@@ -3,735 +3,439 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="麻將王" />
-  <meta name="theme-color" content="#0f172a" />
-  <title>麻將王</title>
-  <link rel="manifest" href="manifest.json" />
-  <link rel="apple-touch-icon" href="icon.png" />
+  <title>麻將王｜即時戰況看板</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <style>
-    :root {
-      --bg: #0f172a;
-      --card: #1e293b;
-      --card-highlight: #26354d;
-      --border: #334155;
-      --text: #f8fafc;
-      --muted: #94a3b8;
-      --red: #ef4444;
-      --red-bg: rgba(239, 68, 68, 0.15);
-      --green: #10b981;
-      --green-bg: rgba(16, 185, 129, 0.15);
-      --gold: #f59e0b;
-      --gold-bg: rgba(245, 158, 11, 0.18);
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background-color: var(--bg);
-      color: var(--text);
-      padding-bottom: 84px;
-      line-height: 1.4;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans TC", sans-serif;
+      background-color: #0f172a;
+      color: #f8fafc;
+      -webkit-tap-highlight-color: transparent;
     }
-
-    /* 密碼鎖畫面 */
-    #lock-screen {
-      position: fixed;
-      inset: 0;
-      background: var(--bg);
-      z-index: 9999;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      padding: 24px;
-      text-align: center;
+    .glass-card {
+      background: rgba(30, 41, 59, 0.85);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(148, 163, 184, 0.15);
     }
-    #lock-screen.hidden { display: none; }
-    .lock-title { font-size: 28px; font-weight: 800; margin-bottom: 8px; }
-    .lock-sub { color: var(--muted); font-size: 15px; margin-bottom: 16px; }
-    .conn-pill {
-      font-size: 12px;
-      padding: 6px 12px;
-      border-radius: 999px;
-      background: var(--card);
-      border: 1px solid var(--border);
-      color: var(--muted);
-      margin-bottom: 20px;
-      max-width: 320px;
+    .victim-alert {
+      filter: grayscale(85%);
+      border-color: rgba(239, 68, 68, 0.5) !important;
+      background: rgba(30, 41, 59, 0.6) !important;
     }
-    .conn-pill.ok { color: var(--green); border-color: var(--green); background: var(--green-bg); }
-    .conn-pill.err { color: var(--red); border-color: var(--red); background: var(--red-bg); }
-    .pin-input {
-      width: 210px;
-      font-size: 32px;
-      letter-spacing: 10px;
-      text-align: center;
-      padding: 12px;
-      border-radius: 14px;
-      border: 2px solid var(--border);
-      background: var(--card);
-      color: var(--text);
-      outline: none;
-      margin-bottom: 16px;
+    .spin-anim {
+      animation: spin 0.8s linear infinite;
     }
-    .pin-input:focus { border-color: var(--gold); }
-    .pin-btn {
-      width: 210px;
-      padding: 14px;
-      border-radius: 14px;
-      border: none;
-      background: var(--gold);
-      color: #000;
-      font-size: 17px;
-      font-weight: 700;
-      cursor: pointer;
+    @keyframes spin {
+      100% { transform: rotate(360deg); }
     }
-    .pin-btn:active { opacity: 0.85; transform: scale(0.98); }
-    .pin-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-    .retry-btn {
-      margin-top: 10px;
-      background: transparent;
-      border: 1px solid var(--border);
-      color: var(--muted);
-      padding: 8px 16px;
-      border-radius: 10px;
-      font-size: 13px;
-      cursor: pointer;
-    }
-    .pin-err {
-      color: var(--red);
-      font-size: 14px;
-      margin-top: 14px;
-      min-height: 22px;
-      max-width: 300px;
-      line-height: 1.4;
-    }
-
-    /* 頂部狀態列 */
-    header {
-      background: var(--card);
-      padding: 14px 16px;
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      position: sticky;
-      top: 0;
-      z-index: 100;
-    }
-    .meta-info { font-size: 13px; color: var(--muted); font-weight: 600; }
-    .meta-round { font-size: 15px; color: var(--text); font-weight: 700; margin-top: 2px; }
-    .badge-ok {
-      background: var(--green-bg);
-      color: var(--green);
-      border: 1px solid var(--green);
-      padding: 5px 10px;
-      border-radius: 999px;
-      font-size: 12px;
-      font-weight: 700;
-      white-space: nowrap;
-    }
-    .badge-err {
-      background: var(--red-bg);
-      color: var(--red);
-      border: 1px solid var(--red);
-      padding: 5px 10px;
-      border-radius: 999px;
-      font-size: 12px;
-      font-weight: 700;
-      white-space: nowrap;
-    }
-
-    .container { padding: 14px; max-width: 600px; margin: 0 auto; }
-    .section-title {
-      font-size: 14px;
-      font-weight: 700;
-      color: var(--muted);
-      margin: 16px 0 8px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-
-    /* 最新一局卡片 */
-    .latest-card {
-      background: linear-gradient(145deg, #1e293b, #26354d);
-      border: 1px solid #3b4f6e;
-      border-radius: 16px;
-      padding: 16px;
-    }
-    .latest-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
-    .latest-tag { font-size: 13px; font-weight: 800; color: var(--gold); }
-    .latest-time { font-size: 12px; color: var(--muted); }
-    .latest-summary { font-size: 19px; font-weight: 800; margin-bottom: 12px; color: #fff; }
-    .latest-deltas {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 6px;
-      background: rgba(15, 23, 42, 0.55);
-      padding: 10px 6px;
-      border-radius: 12px;
-    }
-    .delta-item { text-align: center; }
-    .delta-name { font-size: 12px; color: var(--muted); margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .delta-val { font-size: 15px; font-weight: 800; }
-
-    /* 2x2 玩家總戰況卡片 */
-    .players-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
-    .player-card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 14px 12px;
-      text-align: center;
-      position: relative;
-    }
-    .player-card.leader {
-      border-color: var(--gold);
-      background: linear-gradient(180deg, rgba(245, 158, 11, 0.14), var(--card));
-    }
-    .status-tag {
-      position: absolute;
-      top: 8px;
-      right: 8px;
-      font-size: 11px;
-      font-weight: 800;
-      padding: 2px 7px;
-      border-radius: 999px;
-    }
-    .tag-crown { background: var(--gold-bg); color: var(--gold); border: 1px solid var(--gold); }
-    .tag-victim { background: var(--red-bg); color: var(--red); border: 1px solid var(--red); }
-    .avatar-wrap {
-      width: 64px;
-      height: 64px;
-      border-radius: 50%;
-      margin: 4px auto 8px;
-      overflow: hidden;
-      border: 2px solid var(--border);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 24px;
-      font-weight: 800;
-      background: #334155;
-      color: #fff;
-    }
-    .player-card.leader .avatar-wrap { border-color: var(--gold); }
-    .avatar-wrap img { width: 100%; height: 100%; object-fit: cover; }
-    .victim-filter { filter: grayscale(100%) contrast(1.1); opacity: 0.78; }
-    .player-name { font-size: 16px; font-weight: 700; margin-bottom: 4px; }
-    .player-score { font-size: 24px; font-weight: 900; letter-spacing: -0.5px; }
-
-    .pos { color: var(--green); }
-    .neg { color: var(--red); }
-    .zero { color: var(--muted); }
-
-    /* 覆盤與歷史區塊 */
-    .card-box {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 14px;
-      margin-bottom: 12px;
-    }
-    .transfer-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 10px 0;
-      border-bottom: 1px solid var(--border);
-      font-size: 15px;
-      font-weight: 700;
-    }
-    .transfer-row:last-child { border-bottom: none; }
-    .badges-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-    .badge-card {
-      background: rgba(15, 23, 42, 0.5);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 10px;
-    }
-    .badge-title { font-size: 12px; color: var(--gold); font-weight: 800; }
-    .badge-winner { font-size: 16px; font-weight: 800; margin: 2px 0; }
-    .badge-desc { font-size: 11px; color: var(--muted); }
-
-    .log-item {
-      padding: 10px 0;
-      border-bottom: 1px solid var(--border);
-      font-size: 13px;
-    }
-    .log-item:last-child { border-bottom: none; }
-    .log-top { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
-    .log-main { font-size: 15px; font-weight: 700; margin-bottom: 4px; }
-    .log-deltas { display: flex; justify-content: space-between; font-size: 12px; }
-
-    /* 底部導覽列 */
-    nav {
-      position: fixed;
-      bottom: 0;
-      left: 0;
-      right: 0;
-      background: var(--card);
-      border-top: 1px solid var(--border);
-      display: flex;
-      height: 64px;
-      z-index: 100;
-    }
-    .nav-btn {
-      flex: 1;
-      background: none;
-      border: none;
-      color: var(--muted);
-      font-size: 12px;
-      font-weight: 700;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 3px;
-      cursor: pointer;
-    }
-    .nav-btn.active { color: var(--gold); }
-    .nav-icon { font-size: 20px; }
-    .tab-view { display: none; }
-    .tab-view.active { display: block; }
+    /* 隱藏捲軸但保留滑動 */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
   </style>
 </head>
-<body>
+<body class="min-h-screen pb-24">
 
-  <!-- 密碼鎖驗證畫面 -->
-  <div id="lock-screen">
-    <div class="lock-title">🀄 牌咖驗證</div>
-    <div class="lock-sub">請輸入本場 4 位數通關密碼</div>
-    <div id="conn-status" class="conn-pill">🟡 正在連線至雲端牌桌...</div>
-    <input type="tel" id="pin-input" class="pin-input" maxlength="4" placeholder="••••" inputmode="numeric" autocomplete="off" />
-    <button id="pin-submit-btn" class="pin-btn" onclick="verifyPin()">進入牌局</button>
-    <button class="retry-btn" onclick="manualRetry()">🔄 重新連線</button>
-    <div id="pin-err" class="pin-err"></div>
+  <!-- PIN 碼驗證遮罩 -->
+  <div id="pinModal" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/95 px-6">
+    <div class="glass-card w-full max-w-sm rounded-2xl p-6 text-center shadow-2xl">
+      <div class="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500/20 text-2xl">
+        🀄
+      </div>
+      <h1 class="text-xl font-bold tracking-wide text-white">麻將王戰況看板</h1>
+      <p class="mt-1 text-sm text-slate-400">請輸入本場 4 位數通行密碼</p>
+      
+      <input
+        id="pinInput"
+        type="tel"
+        inputmode="numeric"
+        maxlength="4"
+        placeholder="••••"
+        class="mt-5 w-full rounded-xl border border-slate-700 bg-slate-900 py-3 text-center text-2xl font-bold tracking-[0.5em] text-emerald-400 focus:border-emerald-500 focus:outline-none"
+      />
+      <p id="pinError" class="mt-2 hidden text-xs text-rose-400">密碼錯誤或連線異常，請重新確認</p>
+      
+      <button
+        id="pinSubmitBtn"
+        onclick="verifyPin()"
+        class="mt-5 w-full rounded-xl bg-emerald-600 py-3 font-semibold text-white shadow-lg shadow-emerald-900/40 active:scale-95 transition"
+      >
+        進入看板
+      </button>
+    </div>
   </div>
 
-  <!-- 頂部資訊列 -->
-  <header>
-    <div>
-      <div class="meta-info" id="header-meta">載入中...</div>
-      <div class="meta-round" id="header-round">累計 0 局｜戰況即時同步</div>
+  <!-- 頂部狀態列 -->
+  <header class="sticky top-0 z-30 border-b border-slate-800 bg-slate-950/90 backdrop-blur-md px-4 py-3">
+    <div class="mx-auto flex max-w-lg items-center justify-between">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="text-lg font-extrabold tracking-tight text-white">🀄 麻將王</span>
+          <span id="stakesBadge" class="rounded-md bg-amber-500/20 px-2 py-0.5 text-xs font-semibold text-amber-300 border border-amber-500/30">
+            100/20
+          </span>
+        </div>
+        <div class="mt-0.5 flex items-center gap-2 text-xs text-slate-400">
+          <span id="windProgressText" class="font-medium text-emerald-400">第 1 雀｜東風東</span>
+          <span>•</span>
+          <span id="lastUpdateText">尚未更新</span>
+        </div>
+      </div>
+
+      <button
+        id="refreshBtn"
+        onclick="manualRefresh()"
+        title="手動更新戰況"
+        class="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800/90 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700 active:scale-95 transition"
+      >
+        <svg id="refreshIcon" class="h-4 w-4 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+        </svg>
+        <span>更新</span>
+      </button>
     </div>
-    <div id="balance-badge" class="badge-ok">✔ 帳目平衡 (0)</div>
   </header>
 
-  <div class="container">
+  <!-- 主內容區 -->
+  <main class="mx-auto max-w-lg px-4 pt-4">
+
     <!-- 分頁 1：即時戰況 -->
-    <div id="view-live" class="tab-view active">
-      <div class="section-title">
-        <span>🔥 最新一局戰果</span>
-        <span id="last-sync-time" style="font-size:12px;">--:--:--</span>
+    <section id="tab-live" class="space-y-4">
+      <!-- 帳目平衡與最新一局橫幅 -->
+      <div class="glass-card rounded-2xl p-3.5">
+        <div class="flex items-center justify-between text-xs">
+          <span class="text-slate-400">最新戰況</span>
+          <span id="balanceBadge" class="rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-medium text-emerald-400">
+            ✓ 帳目平衡 (0)
+          </span>
+        </div>
+        <div id="latestRoundBox" class="mt-2 rounded-xl bg-slate-900/80 p-3 border border-slate-800/80">
+          <div class="text-sm font-semibold text-slate-200">尚無對局紀錄</div>
+          <div class="mt-1 text-xs text-slate-500">請透過 Gemini 報牌並執行入帳指令後點擊右上角「更新」</div>
+        </div>
       </div>
-      <div id="latest-box" class="latest-card">
-        <div class="latest-summary" style="color:var(--muted);font-size:15px;">尚無對局紀錄，等待開胡...</div>
+
+      <!-- 2x2 玩家即時損益卡片 -->
+      <div id="playersGrid" class="grid grid-cols-2 gap-3"></div>
+
+      <!-- 近期 5 局快覽 -->
+      <div class="glass-card rounded-2xl p-4">
+        <div class="mb-2.5 flex items-center justify-between">
+          <h2 class="text-sm font-bold text-slate-200">近期對局紀錄</h2>
+          <button onclick="switchTab('overview')" class="text-xs text-emerald-400 hover:underline">查看全部 →</button>
+        </div>
+        <div id="recentRoundsList" class="space-y-2 text-xs"></div>
+      </div>
+    </section>
+
+    <!-- 分頁 2：個人戰績 -->
+    <section id="tab-personal" class="hidden space-y-4">
+      <!-- 玩家選擇膠囊 -->
+      <div id="personalSelector" class="grid grid-cols-4 gap-2"></div>
+
+      <!-- 個人累計淨損益主卡 -->
+      <div id="personalHeroCard" class="glass-card rounded-2xl p-4"></div>
+
+      <!-- 個人 6 宮格核心數據 -->
+      <div id="personalStatsGrid" class="grid grid-cols-3 gap-2.5"></div>
+
+      <!-- 個人勝負走勢折線圖 -->
+      <div class="glass-card rounded-2xl p-4">
+        <div class="mb-2 flex items-center justify-between">
+          <h3 class="text-sm font-bold text-slate-200">本場勝負走勢圖</h3>
+          <span class="text-[11px] text-slate-400">單位：元</span>
+        </div>
+        <div class="relative h-56 w-full">
+          <canvas id="personalChart"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- 分頁 3：本場總覽（原覆盤勳章） -->
+    <section id="tab-overview" class="hidden space-y-4">
+      <!-- 最小轉帳結算建議 -->
+      <div class="glass-card rounded-2xl p-4">
+        <h2 class="text-sm font-bold text-amber-300">💸 本場結算轉帳建議（最少筆數）</h2>
+        <div id="settlementList" class="mt-2.5 space-y-2 text-sm"></div>
       </div>
 
-      <div class="section-title">
-        <span>💰 四家累計戰況</span>
-        <span style="font-size:12px;">每 15 秒自動更新</span>
+      <!-- 本場 7 大勳章 -->
+      <div class="glass-card rounded-2xl p-4">
+        <h2 class="mb-3 text-sm font-bold text-slate-200">🏅 本場戰績勳章</h2>
+        <div id="sessionBadgesGrid" class="grid grid-cols-2 gap-2.5"></div>
       </div>
-      <div id="players-grid" class="players-grid"></div>
+
+      <!-- 完整逐局明細 -->
+      <div class="glass-card rounded-2xl p-4">
+        <div class="mb-2.5 flex items-center justify-between">
+          <h2 class="text-sm font-bold text-slate-200">📜 本場完整對局明細</h2>
+          <span id="totalHandsCount" class="text-xs text-slate-400">共 0 局</span>
+        </div>
+        <div id="allRoundsList" class="space-y-2 text-xs"></div>
+      </div>
+    </section>
+
+    <!-- 分頁 4：歷史排行 -->
+    <section id="tab-history" class="hidden space-y-4">
+      <!-- 生涯個人累計戰績總表 -->
+      <div class="glass-card rounded-2xl p-4">
+        <div class="mb-1 flex items-center justify-between">
+          <h2 class="text-sm font-bold text-emerald-400">👑 生涯個人累計總戰績</h2>
+          <span id="historyGamesCount" class="text-xs text-slate-400">累計 0 場</span>
+        </div>
+        <p class="mb-3 text-[11px] text-slate-400">每次開新局時自動結算封存上一場戰績並跨日累計</p>
+        <div id="careerLeaderboard" class="space-y-2.5"></div>
+      </div>
+
+      <!-- 歷史殿堂級勳章榜 -->
+      <div class="glass-card rounded-2xl p-4">
+        <h2 class="mb-3 text-sm font-bold text-amber-300">🏆 歷史殿堂累計勳章榜</h2>
+        <div id="careerBadgesGrid" class="grid grid-cols-2 gap-2.5"></div>
+      </div>
+
+      <!-- 歷次對局日誌 -->
+      <div class="glass-card rounded-2xl p-4">
+        <h2 class="mb-3 text-sm font-bold text-slate-200">📅 歷次對局日誌</h2>
+        <div id="historySessionsList" class="space-y-2.5"></div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- 底部 4 分頁導覽列 -->
+  <nav class="fixed bottom-0 left-0 right-0 z-30 border-t border-slate-800 bg-slate-950/95 backdrop-blur-md">
+    <div class="mx-auto grid max-w-lg grid-cols-4">
+      <button onclick="switchTab('live')" id="nav-live" class="nav-btn flex flex-col items-center py-2.5 text-emerald-400">
+        <span class="text-lg">🀄</span>
+        <span class="mt-0.5 text-[11px] font-semibold">即時戰況</span>
+      </button>
+      <button onclick="switchTab('personal')" id="nav-personal" class="nav-btn flex flex-col items-center py-2.5 text-slate-400">
+        <span class="text-lg">📈</span>
+        <span class="mt-0.5 text-[11px] font-semibold">個人戰績</span>
+      </button>
+      <button onclick="switchTab('overview')" id="nav-overview" class="nav-btn flex flex-col items-center py-2.5 text-slate-400">
+        <span class="text-lg">🏅</span>
+        <span class="mt-0.5 text-[11px] font-semibold">本場總覽</span>
+      </button>
+      <button onclick="switchTab('history')" id="nav-history" class="nav-btn flex flex-col items-center py-2.5 text-slate-400">
+        <span class="text-lg">🏆</span>
+        <span class="mt-0.5 text-[11px] font-semibold">歷史排行</span>
+      </button>
     </div>
-
-    <!-- 分頁 2：覆盤與勳章 -->
-    <div id="view-review" class="tab-view">
-      <div class="section-title"><span>💸 結算最少轉帳路徑</span></div>
-      <div id="transfers-box" class="card-box"></div>
-
-      <div class="section-title"><span>🏆 本場 7 大趣味勳章</span></div>
-      <div id="badges-grid" class="badges-grid"></div>
-
-      <div class="section-title"><span>📜 完整逐局明細</span></div>
-      <div id="logs-box" class="card-box"></div>
-    </div>
-
-    <!-- 分頁 3：歷史榜單 -->
-    <div id="view-history" class="tab-view">
-      <div class="section-title"><span>📚 歷史封存戰績</span></div>
-      <div id="history-box" class="card-box"></div>
-    </div>
-  </div>
-
-  <!-- 底部導覽 -->
-  <nav>
-    <button class="nav-btn active" onclick="switchTab('live', this)">
-      <span class="nav-icon">🀄</span>
-      <span>即時戰況</span>
-    </button>
-    <button class="nav-btn" onclick="switchTab('review', this)">
-      <span class="nav-icon">🏆</span>
-      <span>覆盤勳章</span>
-    </button>
-    <button class="nav-btn" onclick="switchTab('history', this)">
-      <span class="nav-icon">📊</span>
-      <span>歷史紀錄</span>
-    </button>
   </nav>
 
   <script>
-    const GAS_URL = "https://script.google.com/macros/s/AKfycby40fCwLC_UtrfDKbluVQCmNLqiEGSYa46bPq53T-XkLGpis_PVOIEyB2VstxtgxOS-/exec";
-    const AVATAR_MAP = {
-      "姐夫": "avatars/姐夫.jpg",
-      "甫哥": "avatars/甫哥.jpg",
-      "品品": "avatars/品品.jpg",
-      "耕耕": "avatars/耕耕.jpg",
-      "勝偉": "avatars/勝偉.jpg",
-      "我": "avatars/勝偉.jpg"
-    };
+    const GAS_URL = 'https://script.google.com/macros/s/AKfycby40fCwLC_UtrfDKbluVQCmNLqiEGSYa46bPq53T-XkLGpis_PVOIEyB2VstxtgxOS-/exec';
+    const VICTIM_THRESHOLD = -1500;
+    const REGULARS = ['姐夫', '甫哥', '品品', '耕耕'];
 
-    let appData = null;
-    let isUnlocked = false;
-    let isFetching = false;
+    let appState = null;
+    let isVerified = false;
+    let selectedPlayerIdx = 0;
+    let personalChartInstance = null;
 
-    // 綁定輸入框 Enter 與自動 4 碼觸發
-    const pinInputEl = document.getElementById("pin-input");
-    pinInputEl.addEventListener("keyup", function(e) {
-      if (e.key === "Enter") {
-        verifyPin();
-      } else if (this.value.trim().length === 4 && appData) {
-        verifyPin();
+    // 頁面載入與切回前景時自動讀取一次（不再使用 15 秒輪詢）
+    window.addEventListener('DOMContentLoaded', () => {
+      const savedPin = sessionStorage.getItem('mahjong_pin');
+      fetchData(savedPin || null);
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && isVerified) {
+        fetchData(sessionStorage.getItem('mahjong_pin'));
       }
     });
 
-    function setConnStatus(type, text) {
-      const el = document.getElementById("conn-status");
-      el.className = "conn-pill " + (type || "");
-      el.textContent = text;
-    }
-
-    function setPinError(msg) {
-      document.getElementById("pin-err").textContent = msg || "";
-    }
-
-    async function manualRetry() {
-      setPinError("");
-      await fetchData(true);
-    }
-
-    async function fetchData(isManual = false) {
-      if (isFetching) return;
-      isFetching = true;
-
-      if (!appData || isManual) {
-        setConnStatus("", "🟡 正在連線至雲端牌桌...");
-      }
-
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 12000);
-
-      try {
-        const url = `${GAS_URL}?action=get&_t=${Date.now()}`;
-        const res = await fetch(url, {
-          method: "GET",
-          redirect: "follow",
-          cache: "no-store",
-          signal: controller.signal
-        });
-        clearTimeout(timeoutId);
-
-        if (!res.ok) {
-          throw new Error(`HTTP 錯誤 (${res.status})`);
-        }
-
-        const text = await res.text();
-        let json;
-        try {
-          json = JSON.parse(text);
-        } catch (parseErr) {
-          throw new Error("回傳格式非 JSON（請確認 GAS 權限是否設為『所有人』）");
-        }
-
-        if (json.status !== "ok") {
-          throw new Error(json.message || "後端回傳錯誤");
-        }
-
-        appData = json;
-        setConnStatus("ok", `🟢 雲端已連線（${json.meta.date || "今日"}｜${json.meta.stakes || ""}）`);
-
-        // 檢查瀏覽器是否已記憶本場密碼
-        const savedPin = localStorage.getItem("mj_pin");
-        const serverPin = String(appData.meta.pin || "").trim();
-        if (!isUnlocked && savedPin && savedPin === serverPin) {
-          unlockApp();
-        }
-
-        if (isUnlocked) {
-          renderAll();
-        }
-      } catch (err) {
-        clearTimeout(timeoutId);
-        console.error("fetchData error:", err);
-        const errMsg = err.name === "AbortError"
-          ? "連線逾時（12秒），請檢查網路或重試"
-          : err.message;
-        setConnStatus("err", "🔴 雲端連線失敗");
-        if (!isUnlocked) {
-          setPinError("連線異常：" + errMsg);
-        }
-      } finally {
-        isFetching = false;
-      }
-    }
+    document.getElementById('pinInput').addEventListener('keyup', (e) => {
+      if (e.key === 'Enter') verifyPin();
+    });
 
     async function verifyPin() {
-      const inputVal = String(document.getElementById("pin-input").value || "").trim();
-      setPinError("");
-
-      if (inputVal.length !== 4) {
-        setPinError("請輸入完整的 4 位數密碼");
+      const input = document.getElementById('pinInput').value.trim();
+      const btn = document.getElementById('pinSubmitBtn');
+      const errEl = document.getElementById('pinError');
+      if (input.length !== 4) {
+        errEl.textContent = '請輸入 4 位數字密碼';
+        errEl.classList.remove('hidden');
         return;
       }
+      btn.disabled = true;
+      btn.textContent = '驗證中...';
+      errEl.classList.add('hidden');
 
-      // 若資料尚未載入完成，主動等待重新抓取，絕不靜默中斷
-      if (!appData) {
-        setPinError("尚未取得雲端密碼，正在重新連線中...");
-        await fetchData(true);
-        if (!appData) return;
-      }
-
-      const serverPin = String(appData.meta.pin || "").trim();
-      if (inputVal === serverPin) {
-        localStorage.setItem("mj_pin", serverPin);
-        unlockApp();
-      } else {
-        setPinError("❌ 密碼錯誤，請確認群組公告的 4 位數密碼");
-        document.getElementById("pin-input").value = "";
-        document.getElementById("pin-input").focus();
-      }
+      await fetchData(input, true);
+      btn.disabled = false;
+      btn.textContent = '進入看板';
     }
 
-    function unlockApp() {
-      isUnlocked = true;
-      document.getElementById("lock-screen").classList.add("hidden");
-      renderAll();
+    async function manualRefresh() {
+      const icon = document.getElementById('refreshIcon');
+      icon.classList.add('spin-anim');
+      await fetchData(sessionStorage.getItem('mahjong_pin'));
+      setTimeout(() => icon.classList.remove('spin-anim'), 400);
     }
 
-    function formatSigned(num) {
-      if (num > 0) return `+${num.toLocaleString()}`;
-      if (num < 0) return `${num.toLocaleString()}`;
-      return "0";
-    }
+    async function fetchData(pinToVerify = null, isManualLogin = false) {
+      try {
+        const res = await fetch(`${GAS_URL}?action=get&t=${Date.now()}`);
+        const json = await res.json();
+        if (!json || !json.current) throw new Error('資料格式異常');
 
-    function getValClass(num) {
-      if (num > 0) return "pos";
-      if (num < 0) return "neg";
-      return "zero";
-    }
+        appState = json;
+        const serverPin = String(json.current.pin || '').trim();
 
-    function renderAll() {
-      if (!appData) return;
-      const { meta, players, totals, rounds, history } = appData;
-
-      // 頂部狀態列
-      document.getElementById("header-meta").textContent = `${meta.date} ｜ 底台 ${meta.stakes}`;
-      document.getElementById("header-round").textContent = `累計 ${rounds.length} 局 ｜ 密碼 ${meta.pin}`;
-      document.getElementById("last-sync-time").textContent = `更新 ${meta.updatedAt || "--:--"}`;
-
-      const sumCheck = totals.reduce((a, b) => a + b, 0);
-      const badgeEl = document.getElementById("balance-badge");
-      if (sumCheck === 0) {
-        badgeEl.className = "badge-ok";
-        badgeEl.textContent = "✔ 帳目平衡 (0)";
-      } else {
-        badgeEl.className = "badge-err";
-        badgeEl.textContent = `⚠ 帳目異常 (${formatSigned(sumCheck)})`;
-      }
-
-      // 最新一局
-      const latestBox = document.getElementById("latest-box");
-      if (rounds.length > 0) {
-        const last = rounds[rounds.length - 1];
-        const streakText = last.streak > 0 ? `｜連 ${last.streak}` : "";
-        latestBox.innerHTML = `
-          <div class="latest-header">
-            <span class="latest-tag">第 ${last.round} 局 ${streakText}</span>
-            <span class="latest-time">${last.time}</span>
-          </div>
-          <div class="latest-summary">${last.summary}</div>
-          <div class="latest-deltas">
-            ${players.map((p, idx) => `
-              <div class="delta-item">
-                <div class="delta-name">${p}</div>
-                <div class="delta-val ${getValClass(last.deltas[idx])}">${formatSigned(last.deltas[idx])}</div>
-              </div>
-            `).join("")}
-          </div>
-        `;
-      } else {
-        latestBox.innerHTML = `<div class="latest-summary" style="color:var(--muted);font-size:15px;">尚無對局紀錄，等待開胡...</div>`;
-      }
-
-      // 2x2 玩家戰況卡片
-      const maxScore = Math.max(...totals);
-      const hasLeader = maxScore > 0;
-      const gridEl = document.getElementById("players-grid");
-      gridEl.innerHTML = players.map((name, idx) => {
-        const score = totals[idx];
-        const isLeader = hasLeader && score === maxScore;
-        const isVictim = score <= -1500;
-        const avatarSrc = AVATAR_MAP[name];
-
-        let tagHtml = "";
-        if (isLeader) tagHtml = `<span class="status-tag tag-crown">👑 暫居第一</span>`;
-        else if (isVictim) tagHtml = `<span class="status-tag tag-victim">💀 苦主警報</span>`;
-
-        const avatarHtml = avatarSrc
-          ? `<img src="${avatarSrc}" alt="${name}" class="${isVictim ? 'victim-filter' : ''}" onerror="this.style.display='none';this.parentElement.textContent='${name.charAt(0)}';" />`
-          : `<span class="${isVictim ? 'victim-filter' : ''}">${name.charAt(0)}</span>`;
-
-        return `
-          <div class="player-card ${isLeader ? 'leader' : ''}">
-            ${tagHtml}
-            <div class="avatar-wrap">${avatarHtml}</div>
-            <div class="player-name">${name}</div>
-            <div class="player-score ${getValClass(score)}">${formatSigned(score)}</div>
-          </div>
-        `;
-      }).join("");
-
-      renderReview(players, totals, rounds);
-      renderHistory(history);
-    }
-
-    function renderReview(players, totals, rounds) {
-      // 1. 最少轉帳路徑計算
-      const debtors = [];
-      const creditors = [];
-      players.forEach((name, i) => {
-        if (totals[i] < 0) debtors.push({ name, amt: -totals[i] });
-        else if (totals[i] > 0) creditors.push({ name, amt: totals[i] });
-      });
-      debtors.sort((a, b) => b.amt - a.amt);
-      creditors.sort((a, b) => b.amt - a.amt);
-
-      const transfers = [];
-      let i = 0, j = 0;
-      while (i < debtors.length && j < creditors.length) {
-        const pay = Math.min(debtors[i].amt, creditors[j].amt);
-        if (pay > 0) {
-          transfers.push(`${debtors[i].name} ➔ ${creditors[j].name}：$${pay.toLocaleString()}`);
+        if (!serverPin || serverPin === '0000' || (pinToVerify && pinToVerify === serverPin)) {
+          isVerified = true;
+          if (pinToVerify) sessionStorage.setItem('mahjong_pin', pinToVerify);
+          document.getElementById('pinModal').classList.add('hidden');
+          renderAll();
+        } else {
+          isVerified = false;
+          sessionStorage.removeItem('mahjong_pin');
+          document.getElementById('pinModal').classList.remove('hidden');
+          if (isManualLogin) {
+            const errEl = document.getElementById('pinError');
+            errEl.textContent = '密碼錯誤，請確認本場最新 4 位數密碼';
+            errEl.classList.remove('hidden');
+          }
         }
-        debtors[i].amt -= pay;
-        creditors[j].amt -= pay;
-        if (debtors[i].amt === 0) i++;
-        if (creditors[j].amt === 0) j++;
+      } catch (err) {
+        console.error(err);
+        if (isManualLogin) {
+          const errEl = document.getElementById('pinError');
+          errEl.textContent = '雲端連線失敗，請稍後再試';
+          errEl.classList.remove('hidden');
+        }
       }
+    }
 
-      const transfersBox = document.getElementById("transfers-box");
-      transfersBox.innerHTML = transfers.length > 0
-        ? transfers.map(t => `<div class="transfer-row"><span>${t.split("：")[0]}</span><span class="pos">${t.split("：")[1]}</span></div>`).join("")
-        : `<div style="color:var(--muted);font-size:14px;">目前無需轉帳</div>`;
+    /**
+     * 計算每一局對應的雀數、風圈風位與連莊標記
+     * 規則：一雀 16 個基本風位（東風東～北風北）。
+     * 當 streak > 0 代表連莊，風位不前進並加上 (連N)；當 streak == 0 代表換莊，下一局推進風位。
+     */
+    function computeWindLabels(rounds) {
+      const winds = ['東', '南', '西', '北'];
+      let slotIndex = 0; // 0 ~ 15 為第 1 雀
+      const labeledRounds = rounds.map((r, idx) => {
+        const jiao = Math.floor(slotIndex / 16) + 1;
+        const inJiao = slotIndex % 16;
+        const windCircle = winds[Math.floor(inJiao / 4)];
+        const windSeat = winds[inJiao % 4];
+        const streak = Number(r.streak || 0);
+        const streakTag = streak > 0 ? ` (連${streak})` : '';
+        const windLabel = `${windCircle}風${windSeat}${streakTag}`;
+        const fullLabel = `第 ${jiao} 雀｜${windLabel}`;
 
-      // 2. 7 大趣味勳章統計
-      const stats = players.map(() => ({
-        zimoCount: 0,
-        winCount: 0,
-        gunCount: 0,
-        maxSingleWin: 0,
-        maxStreak: 0
+        // 若本局沒有連莊 (streak === 0)，下一局換下一個風位
+        if (streak === 0) {
+          slotIndex += 1;
+        }
+        return { ...r, jiao, windLabel, fullLabel };
+      });
+
+      // 計算「目前正在進行（下一把）」的風位進度
+      const curJiao = Math.floor(slotIndex / 16) + 1;
+      const curInJiao = slotIndex % 16;
+      const curCircle = winds[Math.floor(curInJiao / 4)];
+      const curSeat = winds[curInJiao % 4];
+      const lastRound = labeledRounds[labeledRounds.length - 1];
+      const activeStreakTag = (lastRound && lastRound.streak > 0) ? ` (連${lastRound.streak})` : '';
+      const currentProgressText = `第 ${curJiao} 雀｜${curCircle}風${curSeat}${activeStreakTag}`;
+
+      return { labeledRounds, currentProgressText };
+    }
+
+    /**
+     * 計算本場四位玩家的完整統計與走勢曲線
+     */
+    function analyzeCurrentSession(players, labeledRounds) {
+      const stats = players.map((name, idx) => ({
+        idx,
+        name,
+        total: 0,
+        wins: 0,
+        zimo: 0,
+        huOther: 0,
+        fangQiang: 0,
+        maxWin: 0,
+        maxLoss: 0,
+        maxStreak: 0,
+        historyCurve: [0],
+        curveLabels: ['開局']
       }));
 
-      rounds.forEach(r => {
-        const isZimo = r.summary.includes("自摸");
-        const posCount = r.deltas.filter(d => d > 0).length;
-        const negCount = r.deltas.filter(d => d < 0).length;
+      labeledRounds.forEach(r => {
+        const isZimo = r.summary.includes('自摸');
+        const isHu = r.summary.includes('胡') && !isZimo;
 
         r.deltas.forEach((d, idx) => {
+          const st = stats[idx];
+          st.total += d;
+          st.historyCurve.push(st.total);
+          st.curveLabels.push(r.windLabel);
+
           if (d > 0) {
-            stats[idx].winCount++;
-            if (isZimo || negCount === 3) stats[idx].zimoCount++;
-            if (d > stats[idx].maxSingleWin) stats[idx].maxSingleWin = d;
-            if (r.streak > stats[idx].maxStreak) stats[idx].maxStreak = r.streak;
-          } else if (d < 0 && !isZimo && posCount === 1 && negCount === 1) {
-            stats[idx].gunCount++;
+            st.wins += 1;
+            if (isZimo) st.zimo += 1;
+            else st.huOther += 1;
+            if (d > st.maxWin) st.maxWin = d;
+            if (r.streak > st.maxStreak) st.maxStreak = r.streak;
+          } else if (d < 0) {
+            if (isHu) st.fangQiang += 1;
+            if (d < st.maxLoss) st.maxLoss = d;
           }
         });
       });
 
-      const pickTop = (arr, unit) => {
-        const max = Math.max(...arr);
-        if (max <= 0) return { name: "從缺", desc: "尚無紀錄" };
-        const winners = players.filter((_, idx) => arr[idx] === max);
-        return { name: winners.join("、"), desc: `${max.toLocaleString()} ${unit}` };
-      };
+      return stats;
+    }
 
-      const minTotal = Math.min(...totals);
-      const charityWinner = minTotal < 0
-        ? { name: players.filter((_, idx) => totals[idx] === minTotal).join("、"), desc: `${minTotal.toLocaleString()} 元` }
-        : { name: "從缺", desc: "無人輸錢" };
-
-      const badges = [
-        { title: "💰 贏錢王", ...pickTop(totals, "元") },
-        { title: "🀄 自摸王", ...pickTop(stats.map(s => s.zimoCount), "次") },
-        { title: "💥 單局王", ...pickTop(stats.map(s => s.maxSingleWin), "元") },
-        { title: "🔫 放槍王", ...pickTop(stats.map(s => s.gunCount), "次") },
-        { title: "🎯 胡牌王", ...pickTop(stats.map(s => s.winCount), "局") },
-        { title: "💸 慈善王", ...charityWinner },
-        { title: "🔥 連莊王", ...pickTop(stats.map(s => s.maxStreak), "連莊") }
-      ];
-
-      document.getElementById("badges-grid").innerHTML = badges.map(b => `
-        <div class="badge-card">
-          <div class="badge-title">${b.title}</div>
-          <div class="badge-winner">${b.name}</div>
-          <div class="badge-desc">${b.desc}</div>
-        </div>
-      `).join("");
-
-      // 3. 逐局明細
-      const logsBox = document.getElementById("logs-box");
-      if (rounds.length === 0) {
-        logsBox.innerHTML = `<div style="color:var(--muted);font-size:14px;">尚無明細</div>`;
-      } else {
-        logsBox.innerHTML = [...rounds].reverse().map(r => `
-          <div class="log-item">
-            <div class="log-top">
-              <span>第 ${r.round} 局 ${r.streak > 0 ? `(連${r.streak})` : ""}</span>
-              <span>${r.time}</span>
-            </div>
-            <div class="log-main">${r.summary}</div>
-            <div class="log-deltas">
-              ${players.map((p, idx) => `<span class="${getValClass(r.deltas[idx])}">${p} ${formatSigned(r.deltas[idx])}</span>`).join("")}
-            </div>
+    function renderAvatar(name, sizeClass = 'h-10 w-10 text-sm') {
+      const isRegular = REGULARS.includes(name);
+      const fallbackChar = name ? name.slice(0, 1) : '?';
+      if (isRegular) {
+        return `
+          <div class="relative ${sizeClass} shrink-0 overflow-hidden rounded-full bg-slate-700 border border-slate-600 flex items-center justify-center font-bold text-white">
+            <img src="./${encodeURIComponent(name)}.png" alt="${name}" class="h-full w-full object-cover"
+                 onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" />
+            <span style="display:none" class="h-full w-full items-center justify-center bg-emerald-700/80">${fallbackChar}</span>
           </div>
-        `).join("");
+        `;
       }
-    }
-
-    function renderHistory(history) {
-      const box = document.getElementById("history-box");
-      if (!history || history.length === 0) {
-        box.innerHTML = `<div style="color:var(--muted);font-size:14px;">尚無歷史封存場次</div>`;
-        return;
-      }
-      box.innerHTML = [...history].reverse().map(h => `
-        <div class="log-item">
-          <div class="log-top">
-            <span>${h.date} ｜ 底台 ${h.stakes}</span>
-            <span>共 ${h.totalRounds} 局</span>
-          </div>
-          <div class="log-deltas" style="margin-top:6px;">
-            ${h.results.map(r => `<span class="${getValClass(r.score)}">${r.name} ${formatSigned(r.score)}</span>`).join("")}
-          </div>
+      return `
+        <div class="${sizeClass} shrink-0 rounded-full bg-indigo-600/80 border border-indigo-400/30 flex items-center justify-center font-bold text-white">
+          ${fallbackChar}
         </div>
-      `).join("");
+      `;
     }
 
-    function switchTab(tabName, btnEl) {
-      document.querySelectorAll(".tab-view").forEach(el => el.classList.remove("active"));
-      document.querySelectorAll(".nav-btn").forEach(el => el.classList.remove("active"));
-      document.getElementById("view-" + tabName).classList.add("active");
-      btnEl.classList.add("active");
+    function formatMoney(val) {
+      if (val > 0) return `+${val.toLocaleString()}`;
+      if (val < 0) return `${val.toLocaleString()}`;
+      return '0';
     }
 
-    // 啟動初始連線並每 15 秒輪詢
-    fetchData();
-    setInterval(() => fetchData(false), 15000);
-  </script>
-</body>
-</html>
+    function moneyColor(val) {
+      if (val > 0) return 'text-emerald-400';
+      if (val < 0) return 'text-rose-400';
+      return 'text-slate-300';
+    }
+
+    function renderAll() {
+      if (!appState) return;
+      const { current, rounds, history } = appState;
+      const players = current.players;
+      const { labeledRounds, currentProgressText } = computeWindLabels(rounds);
+      const sessionStats = analyzeCurrentSession(players, labeledRounds);
+
+      // 頂部狀態列
+      document.getElementById('stakesBadge').textContent = current.stakes;
+      document.getElementById('windProgressText').textContent = currentProgressText;
+      const now = new Date();
+      const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+      document.getElementById('lastUpdateText').textContent = `更新於 ${timeStr}`;
+
+      renderLiveTab(players, labeledRounds, sessionStats);
+      renderPersonalTab(players, sessionStats);
+      renderOverviewTab
