@@ -29,7 +29,6 @@
     @keyframes spin {
       100% { transform: rotate(360deg); }
     }
-    /* 隱藏捲軸但保留滑動 */
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
   </style>
@@ -101,7 +100,6 @@
 
     <!-- 分頁 1：即時戰況 -->
     <section id="tab-live" class="space-y-4">
-      <!-- 帳目平衡與最新一局橫幅 -->
       <div class="glass-card rounded-2xl p-3.5">
         <div class="flex items-center justify-between text-xs">
           <span class="text-slate-400">最新戰況</span>
@@ -130,16 +128,10 @@
 
     <!-- 分頁 2：個人戰績 -->
     <section id="tab-personal" class="hidden space-y-4">
-      <!-- 玩家選擇膠囊 -->
       <div id="personalSelector" class="grid grid-cols-4 gap-2"></div>
-
-      <!-- 個人累計淨損益主卡 -->
       <div id="personalHeroCard" class="glass-card rounded-2xl p-4"></div>
-
-      <!-- 個人 6 宮格核心數據 -->
       <div id="personalStatsGrid" class="grid grid-cols-3 gap-2.5"></div>
 
-      <!-- 個人勝負走勢折線圖 -->
       <div class="glass-card rounded-2xl p-4">
         <div class="mb-2 flex items-center justify-between">
           <h3 class="text-sm font-bold text-slate-200">本場勝負走勢圖</h3>
@@ -151,21 +143,18 @@
       </div>
     </section>
 
-    <!-- 分頁 3：本場總覽（原覆盤勳章） -->
+    <!-- 分頁 3：本場總覽 -->
     <section id="tab-overview" class="hidden space-y-4">
-      <!-- 最小轉帳結算建議 -->
       <div class="glass-card rounded-2xl p-4">
         <h2 class="text-sm font-bold text-amber-300">💸 本場結算轉帳建議（最少筆數）</h2>
         <div id="settlementList" class="mt-2.5 space-y-2 text-sm"></div>
       </div>
 
-      <!-- 本場 7 大勳章 -->
       <div class="glass-card rounded-2xl p-4">
         <h2 class="mb-3 text-sm font-bold text-slate-200">🏅 本場戰績勳章</h2>
         <div id="sessionBadgesGrid" class="grid grid-cols-2 gap-2.5"></div>
       </div>
 
-      <!-- 完整逐局明細 -->
       <div class="glass-card rounded-2xl p-4">
         <div class="mb-2.5 flex items-center justify-between">
           <h2 class="text-sm font-bold text-slate-200">📜 本場完整對局明細</h2>
@@ -177,7 +166,6 @@
 
     <!-- 分頁 4：歷史排行 -->
     <section id="tab-history" class="hidden space-y-4">
-      <!-- 生涯個人累計戰績總表 -->
       <div class="glass-card rounded-2xl p-4">
         <div class="mb-1 flex items-center justify-between">
           <h2 class="text-sm font-bold text-emerald-400">👑 生涯個人累計總戰績</h2>
@@ -187,13 +175,11 @@
         <div id="careerLeaderboard" class="space-y-2.5"></div>
       </div>
 
-      <!-- 歷史殿堂級勳章榜 -->
       <div class="glass-card rounded-2xl p-4">
         <h2 class="mb-3 text-sm font-bold text-amber-300">🏆 歷史殿堂累計勳章榜</h2>
         <div id="careerBadgesGrid" class="grid grid-cols-2 gap-2.5"></div>
       </div>
 
-      <!-- 歷次對局日誌 -->
       <div class="glass-card rounded-2xl p-4">
         <h2 class="mb-3 text-sm font-bold text-slate-200">📅 歷次對局日誌</h2>
         <div id="historySessionsList" class="space-y-2.5"></div>
@@ -227,14 +213,12 @@
   <script>
     const GAS_URL = 'https://script.google.com/macros/s/AKfycby40fCwLC_UtrfDKbluVQCmNLqiEGSYa46bPq53T-XkLGpis_PVOIEyB2VstxtgxOS-/exec';
     const VICTIM_THRESHOLD = -1500;
-    const REGULARS = ['姐夫', '甫哥', '品品', '耕耕'];
 
     let appState = null;
     let isVerified = false;
     let selectedPlayerIdx = 0;
     let personalChartInstance = null;
 
-    // 頁面載入與切回前景時自動讀取一次（不再使用 15 秒輪詢）
     window.addEventListener('DOMContentLoaded', () => {
       const savedPin = sessionStorage.getItem('mahjong_pin');
       fetchData(savedPin || null);
@@ -310,38 +294,56 @@
     }
 
     /**
-     * 計算每一局對應的雀數、風圈風位與連莊標記
-     * 規則：一雀 16 個基本風位（東風東～北風北）。
-     * 當 streak > 0 代表連莊，風位不前進並加上 (連N)；當 streak == 0 代表換莊，下一局推進風位。
+     * 精準計算每一局的雀數、風圈風位與連莊標記
+     * 規則：
+     * 1. 若這把的贏家與上一把相同，或是這把 streak > 0（連莊中），代表莊家連莊，風位「維持不變」！
+     * 2. 只有當「換人胡/自摸（下莊）」且本局並非連莊狀態時，風位才往下一格推進。
      */
     function computeWindLabels(rounds) {
       const winds = ['東', '南', '西', '北'];
-      let slotIndex = 0; // 0 ~ 15 為第 1 雀
+      let slotIndex = 0; // 0 = 東風東, 1 = 東風南 ... 15 = 北風北
+      let prevWinnerIdx = -1;
+
       const labeledRounds = rounds.map((r, idx) => {
+        const winnerIdx = (r.deltas || []).findIndex(d => d > 0);
+        const streak = Number(r.streak || 0);
+
+        // 判斷是否為連莊延續：第一把不跳；若本局 streak > 0，或本局贏家與上一把贏家相同，皆屬同一莊家連莊，不推進風位
+        if (idx > 0) {
+          const isSameWinner = (winnerIdx !== -1 && winnerIdx === prevWinnerIdx);
+          if (streak === 0 && !isSameWinner) {
+            slotIndex += 1;
+          }
+        }
+
         const jiao = Math.floor(slotIndex / 16) + 1;
         const inJiao = slotIndex % 16;
         const windCircle = winds[Math.floor(inJiao / 4)];
         const windSeat = winds[inJiao % 4];
-        const streak = Number(r.streak || 0);
         const streakTag = streak > 0 ? ` (連${streak})` : '';
         const windLabel = `${windCircle}風${windSeat}${streakTag}`;
         const fullLabel = `第 ${jiao} 雀｜${windLabel}`;
 
-        // 若本局沒有連莊 (streak === 0)，下一局換下一個風位
-        if (streak === 0) {
-          slotIndex += 1;
-        }
-        return { ...r, jiao, windLabel, fullLabel };
+        prevWinnerIdx = winnerIdx;
+        return { ...r, jiao, windLabel, fullLabel, winnerIdx };
       });
 
       // 計算「目前正在進行（下一把）」的風位進度
-      const curJiao = Math.floor(slotIndex / 16) + 1;
-      const curInJiao = slotIndex % 16;
+      let nextSlot = slotIndex;
+      if (labeledRounds.length > 0) {
+        const last = labeledRounds[labeledRounds.length - 1];
+        // 若上一把是連莊（streak > 0）或莊家剛胡牌（summary含(莊)），下一把仍在同一風位連莊；若已下莊則推進一格
+        const lastWasDealerWin = last.streak > 0 || (last.summary && last.summary.includes('(莊)'));
+        if (!lastWasDealerWin) {
+          nextSlot += 1;
+        }
+      }
+
+      const curJiao = Math.floor(nextSlot / 16) + 1;
+      const curInJiao = nextSlot % 16;
       const curCircle = winds[Math.floor(curInJiao / 4)];
       const curSeat = winds[curInJiao % 4];
-      const lastRound = labeledRounds[labeledRounds.length - 1];
-      const activeStreakTag = (lastRound && lastRound.streak > 0) ? ` (連${lastRound.streak})` : '';
-      const currentProgressText = `第 ${curJiao} 雀｜${curCircle}風${curSeat}${activeStreakTag}`;
+      const currentProgressText = `第 ${curJiao} 雀｜${curCircle}風${curSeat}`;
 
       return { labeledRounds, currentProgressText };
     }
@@ -391,21 +393,50 @@
       return stats;
     }
 
-    function renderAvatar(name, sizeClass = 'h-10 w-10 text-sm') {
-      const isRegular = REGULARS.includes(name);
-      const fallbackChar = name ? name.slice(0, 1) : '?';
-      if (isRegular) {
-        return `
-          <div class="relative ${sizeClass} shrink-0 overflow-hidden rounded-full bg-slate-700 border border-slate-600 flex items-center justify-center font-bold text-white">
-            <img src="./${encodeURIComponent(name)}.png" alt="${name}" class="h-full w-full object-cover"
-                 onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" />
-            <span style="display:none" class="h-full w-full items-center justify-center bg-emerald-700/80">${fallbackChar}</span>
-          </div>
-        `;
+    /**
+     * 通用自動擴充頭像載入器：
+     * 依序嘗試 ./名字.jpg -> ./名字.png -> ./images/名字.jpg -> ./images/名字.png -> ./avatars/名字.jpg -> ./avatars/名字.png
+     * 只要 GitHub 倉庫放上對應名字的照片即自動顯示，無圖時顯示文字頭像。
+     */
+    function handleAvatarFallback(imgEl) {
+      const candidates = JSON.parse(imgEl.dataset.candidates || '[]');
+      const nextIdx = Number(imgEl.dataset.tryIdx || 0) + 1;
+      if (nextIdx < candidates.length) {
+        imgEl.dataset.tryIdx = nextIdx;
+        imgEl.src = candidates[nextIdx];
+      } else {
+        imgEl.style.display = 'none';
+        if (imgEl.nextElementSibling) {
+          imgEl.nextElementSibling.style.display = 'flex';
+        }
       }
+    }
+
+    function renderAvatar(name, sizeClass = 'h-10 w-10 text-sm') {
+      const safeName = String(name || '?').trim();
+      const fallbackChar = safeName.slice(0, 1);
+      const enc = encodeURIComponent(safeName);
+      const candidates = [
+        `./${enc}.jpg`,
+        `./${enc}.png`,
+        `./${enc}.jpeg`,
+        `./images/${enc}.jpg`,
+        `./images/${enc}.png`,
+        `./avatars/${enc}.jpg`,
+        `./avatars/${enc}.png`
+      ];
+
       return `
-        <div class="${sizeClass} shrink-0 rounded-full bg-indigo-600/80 border border-indigo-400/30 flex items-center justify-center font-bold text-white">
-          ${fallbackChar}
+        <div class="relative ${sizeClass} shrink-0 overflow-hidden rounded-full bg-slate-700 border border-slate-500/60 flex items-center justify-center font-bold text-white shadow-inner">
+          <img
+            src="${candidates[0]}"
+            alt="${safeName}"
+            data-candidates='${JSON.stringify(candidates)}'
+            data-try-idx="0"
+            onerror="handleAvatarFallback(this)"
+            class="h-full w-full object-cover"
+          />
+          <span style="display:none" class="h-full w-full items-center justify-center bg-gradient-to-br from-emerald-600 to-teal-800">${fallbackChar}</span>
         </div>
       `;
     }
@@ -429,7 +460,6 @@
       const { labeledRounds, currentProgressText } = computeWindLabels(rounds);
       const sessionStats = analyzeCurrentSession(players, labeledRounds);
 
-      // 頂部狀態列
       document.getElementById('stakesBadge').textContent = current.stakes;
       document.getElementById('windProgressText').textContent = currentProgressText;
       const now = new Date();
@@ -443,7 +473,6 @@
     }
 
     function renderLiveTab(players, labeledRounds, sessionStats) {
-      // 平衡檢查
       const sumAll = sessionStats.reduce((acc, s) => acc + s.total, 0);
       const balBadge = document.getElementById('balanceBadge');
       if (sumAll === 0) {
@@ -454,7 +483,6 @@
         balBadge.textContent = `⚠ 帳目異常 (${sumAll})`;
       }
 
-      // 最新一局
       const latestBox = document.getElementById('latestRoundBox');
       if (labeledRounds.length === 0) {
         latestBox.innerHTML = `
@@ -477,7 +505,6 @@
         `;
       }
 
-      // 找出最高領先者
       const maxScore = Math.max(...sessionStats.map(s => s.total));
       const grid = document.getElementById('playersGrid');
       grid.innerHTML = sessionStats.map(st => {
@@ -489,7 +516,7 @@
             ${isLeader ? '<span class="absolute right-2.5 top-2.5 text-base" title="目前領先">👑</span>' : ''}
             ${isVictim ? '<span class="absolute right-2.5 top-2.5 rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold text-white">苦主警報</span>' : ''}
             <div class="flex items-center gap-2.5">
-              ${renderAvatar(st.name, 'h-10 w-10 text-sm')}
+              ${renderAvatar(st.name, 'h-11 w-11 text-sm')}
               <div>
                 <div class="font-bold text-slate-100">${st.name}</div>
                 <div class="text-[11px] text-slate-400">胡 ${st.wins} / 放 ${st.fangQiang}</div>
@@ -502,7 +529,6 @@
         `;
       }).join('');
 
-      // 近期 5 局
       const recentList = document.getElementById('recentRoundsList');
       if (labeledRounds.length === 0) {
         recentList.innerHTML = '<div class="py-3 text-center text-slate-500">暫無紀錄</div>';
@@ -570,7 +596,6 @@
         </div>
       `).join('');
 
-      // 繪製折線圖
       const ctx = document.getElementById('personalChart').getContext('2d');
       if (personalChartInstance) {
         personalChartInstance.destroy();
@@ -617,7 +642,6 @@
     }
 
     function renderOverviewTab(players, labeledRounds, sessionStats) {
-      // 最小轉帳計算
       const debtors = sessionStats.filter(s => s.total < 0).map(s => ({ name: s.name, amount: -s.total })).sort((a, b) => b.amount - a.amount);
       const creditors = sessionStats.filter(s => s.total > 0).map(s => ({ name: s.name, amount: s.total })).sort((a, b) => b.amount - a.amount);
       const transfers = [];
@@ -649,7 +673,6 @@
         `).join('');
       }
 
-      // 7 大勳章
       const pickTop = (arr, key, minVal = 1) => {
         const sorted = [...arr].sort((a, b) => b[key] - a[key]);
         return sorted[0] && sorted[0][key] >= minVal ? sorted[0] : null;
@@ -688,7 +711,6 @@
         </div>
       `).join('');
 
-      // 完整對局明細
       document.getElementById('totalHandsCount').textContent = `共 ${labeledRounds.length} 局`;
       const allList = document.getElementById('allRoundsList');
       if (labeledRounds.length === 0) {
@@ -713,7 +735,6 @@
     function renderHistoryTab(history) {
       document.getElementById('historyGamesCount').textContent = `累計 ${history.length} 場`;
 
-      // 彙整所有歷史場次的個人生涯數據
       const careerMap = {};
       const ensurePlayer = (name) => {
         if (!name) return null;
@@ -741,7 +762,6 @@
           p.total += Number(res.score || 0);
           if (Number(res.score || 0) > 0) p.winGames += 1;
 
-          // 若該場有新版 statsJson 細項則一併加總
           if (session.stats && session.stats[res.name]) {
             const st = session.stats[res.name];
             p.wins += Number(st.wins || 0);
@@ -782,7 +802,6 @@
         }).join('');
       }
 
-      // 歷史殿堂累計勳章榜
       const pickCareerTop = (key, minVal = 1) => {
         const sorted = [...careerList].sort((a, b) => b[key] - a[key]);
         return sorted[0] && sorted[0][key] >= minVal ? sorted[0] : null;
@@ -821,7 +840,6 @@
         </div>
       `).join('');
 
-      // 歷次對局日誌
       const sessionsEl = document.getElementById('historySessionsList');
       if (history.length === 0) {
         sessionsEl.innerHTML = '<div class="py-3 text-center text-xs text-slate-500">暫無歷次日誌</div>';
