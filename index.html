@@ -4,6 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>麻將王｜即時戰況看板</title>
+  
+  <!-- App 專屬圖示與 PWA 設定 -->
+  <link rel="apple-touch-icon" href="./app-icon.png" />
+  <link rel="icon" type="image/png" href="./app-icon.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="麻將王" />
+
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <style>
@@ -38,9 +46,7 @@
   <!-- PIN 碼驗證遮罩 -->
   <div id="pinModal" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/95 px-6">
     <div class="glass-card w-full max-w-sm rounded-2xl p-6 text-center shadow-2xl">
-      <div class="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500/20 text-2xl">
-        🀄
-      </div>
+      <img src="./app-icon.png" alt="麻將王" class="mx-auto mb-3 h-16 w-16 rounded-xl object-cover shadow-lg border border-slate-700" onerror="this.src='data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🀄</text></svg>'" />
       <h1 class="text-xl font-bold tracking-wide text-white">麻將王戰況看板</h1>
       <p class="mt-1 text-sm text-slate-400">請輸入本場 4 位數通行密碼</p>
       
@@ -62,6 +68,17 @@
         進入看板
       </button>
     </div>
+  </div>
+
+  <!-- 頂部防呆自我檢查警示橫幅 (隱藏/顯示) -->
+  <div id="selfCheckBanner" class="hidden sticky top-0 z-40 bg-amber-500 text-slate-950 px-4 py-2.5 shadow-md flex items-center justify-between text-xs font-semibold">
+    <div class="flex items-center gap-1.5 flex-1 pr-2">
+      <span class="text-sm">⚠️</span>
+      <span id="selfCheckMessage">偵測到疑似重複入帳！第 #6 局與第 #7 局內容完全相同。</span>
+    </div>
+    <button onclick="triggerUndoFromBanner()" class="shrink-0 bg-slate-900 text-amber-300 hover:bg-slate-800 px-2.5 py-1 rounded-md font-bold transition active:scale-95">
+      ↩ 一鍵復原
+    </button>
   </div>
 
   <!-- 頂部狀態列 -->
@@ -113,7 +130,7 @@
         </div>
       </div>
 
-      <!-- 2x2 玩家即時損益卡片 -->
+      <!-- 2x2 玩家即時損益卡片（上一局累積 ± 本局變動 = 最新戰果） -->
       <div id="playersGrid" class="grid grid-cols-2 gap-3"></div>
 
       <!-- 近期 5 局快覽 -->
@@ -219,14 +236,15 @@
     let selectedPlayerIdx = 0;
     let personalChartInstance = null;
 
+    // 頁面載入與切回前景時自動讀取（持久化 localStorage 驗證）
     window.addEventListener('DOMContentLoaded', () => {
-      const savedPin = sessionStorage.getItem('mahjong_pin');
+      const savedPin = localStorage.getItem('mahjong_pin');
       fetchData(savedPin || null);
     });
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && isVerified) {
-        fetchData(sessionStorage.getItem('mahjong_pin'));
+        fetchData(localStorage.getItem('mahjong_pin'));
       }
     });
 
@@ -255,7 +273,7 @@
     async function manualRefresh() {
       const icon = document.getElementById('refreshIcon');
       icon.classList.add('spin-anim');
-      await fetchData(sessionStorage.getItem('mahjong_pin'));
+      await fetchData(localStorage.getItem('mahjong_pin'));
       setTimeout(() => icon.classList.remove('spin-anim'), 400);
     }
 
@@ -270,12 +288,12 @@
 
         if (!serverPin || serverPin === '0000' || (pinToVerify && pinToVerify === serverPin)) {
           isVerified = true;
-          if (pinToVerify) sessionStorage.setItem('mahjong_pin', pinToVerify);
+          if (pinToVerify) localStorage.setItem('mahjong_pin', pinToVerify);
           document.getElementById('pinModal').classList.add('hidden');
           renderAll();
         } else {
           isVerified = false;
-          sessionStorage.removeItem('mahjong_pin');
+          localStorage.removeItem('mahjong_pin');
           document.getElementById('pinModal').classList.remove('hidden');
           if (isManualLogin) {
             const errEl = document.getElementById('pinError');
@@ -294,21 +312,60 @@
     }
 
     /**
-     * 精準計算每一局的雀數、風圈風位與連莊標記
-     * 規則：
-     * 1. 若這把的贏家與上一把相同，或是這把 streak > 0（連莊中），代表莊家連莊，風位「維持不變」！
-     * 2. 只有當「換人胡/自摸（下莊）」且本局並非連莊狀態時，風位才往下一格推進。
+     * 自我防呆重複入帳檢查
+     */
+    function runSelfCheck(rounds) {
+      const banner = document.getElementById('selfCheckBanner');
+      if (rounds.length < 2) {
+        banner.classList.add('hidden');
+        return;
+      }
+      const r1 = rounds[rounds.length - 1];
+      const r2 = rounds[rounds.length - 2];
+
+      const sameSummary = r1.summary === r2.summary;
+      const sameDeltas = JSON.stringify(r1.deltas) === JSON.stringify(r2.deltas);
+
+      if (sameSummary && sameDeltas) {
+        document.getElementById('selfCheckMessage').textContent = 
+          `⚠️ 偵測到重複入帳！第 #${r2.index} 局與第 #${r1.index} 局完全相同（${r1.summary}），疑似誤按。`;
+        banner.classList.remove('hidden');
+      } else {
+        banner.classList.add('hidden');
+      }
+    }
+
+    async function triggerUndoFromBanner() {
+      if (!confirm('確認要撤銷/復原最後一筆對局紀錄嗎？')) return;
+      try {
+        const banner = document.getElementById('selfCheckBanner');
+        banner.classList.add('hidden');
+        const res = await fetch(`${GAS_URL}?action=undo&t=${Date.now()}`);
+        const json = await res.json();
+        if (json.status === 'ok') {
+          alert(json.message || '已成功復原上一局！');
+          appState = json.data || appState;
+          renderAll();
+        } else {
+          alert('復原失敗：' + (json.message || '未知錯誤'));
+        }
+      } catch (e) {
+        alert('網路異常，請稍後再試');
+      }
+    }
+
+    /**
+     * 精準計算雀數、風圈風位
      */
     function computeWindLabels(rounds) {
       const winds = ['東', '南', '西', '北'];
-      let slotIndex = 0; // 0 = 東風東, 1 = 東風南 ... 15 = 北風北
+      let slotIndex = 0;
       let prevWinnerIdx = -1;
 
       const labeledRounds = rounds.map((r, idx) => {
         const winnerIdx = (r.deltas || []).findIndex(d => d > 0);
         const streak = Number(r.streak || 0);
 
-        // 判斷是否為連莊延續：第一把不跳；若本局 streak > 0，或本局贏家與上一把贏家相同，皆屬同一莊家連莊，不推進風位
         if (idx > 0) {
           const isSameWinner = (winnerIdx !== -1 && winnerIdx === prevWinnerIdx);
           if (streak === 0 && !isSameWinner) {
@@ -328,11 +385,9 @@
         return { ...r, jiao, windLabel, fullLabel, winnerIdx };
       });
 
-      // 計算「目前正在進行（下一把）」的風位進度
       let nextSlot = slotIndex;
       if (labeledRounds.length > 0) {
         const last = labeledRounds[labeledRounds.length - 1];
-        // 若上一把是連莊（streak > 0）或莊家剛胡牌（summary含(莊)），下一把仍在同一風位連莊；若已下莊則推進一格
         const lastWasDealerWin = last.streak > 0 || (last.summary && last.summary.includes('(莊)'));
         if (!lastWasDealerWin) {
           nextSlot += 1;
@@ -356,6 +411,8 @@
         idx,
         name,
         total: 0,
+        prevTotal: 0,
+        lastDelta: 0,
         wins: 0,
         zimo: 0,
         huOther: 0,
@@ -367,12 +424,17 @@
         curveLabels: ['開局']
       }));
 
-      labeledRounds.forEach(r => {
+      labeledRounds.forEach((r, roundIdx) => {
         const isZimo = r.summary.includes('自摸');
         const isHu = r.summary.includes('胡') && !isZimo;
+        const isLastRound = roundIdx === labeledRounds.length - 1;
 
         r.deltas.forEach((d, idx) => {
           const st = stats[idx];
+          if (isLastRound) {
+            st.prevTotal = st.total;
+            st.lastDelta = d;
+          }
           st.total += d;
           st.historyCurve.push(st.total);
           st.curveLabels.push(r.windLabel);
@@ -393,11 +455,6 @@
       return stats;
     }
 
-    /**
-     * 通用自動擴充頭像載入器：
-     * 依序嘗試 ./名字.jpg -> ./名字.png -> ./images/名字.jpg -> ./images/名字.png -> ./avatars/名字.jpg -> ./avatars/名字.png
-     * 只要 GitHub 倉庫放上對應名字的照片即自動顯示，無圖時顯示文字頭像。
-     */
     function handleAvatarFallback(imgEl) {
       const candidates = JSON.parse(imgEl.dataset.candidates || '[]');
       const nextIdx = Number(imgEl.dataset.tryIdx || 0) + 1;
@@ -460,6 +517,9 @@
       const { labeledRounds, currentProgressText } = computeWindLabels(rounds);
       const sessionStats = analyzeCurrentSession(players, labeledRounds);
 
+      // 防呆檢查
+      runSelfCheck(labeledRounds);
+
       document.getElementById('stakesBadge').textContent = current.stakes;
       document.getElementById('windProgressText').textContent = currentProgressText;
       const now = new Date();
@@ -510,19 +570,39 @@
       grid.innerHTML = sessionStats.map(st => {
         const isLeader = maxScore > 0 && st.total === maxScore;
         const isVictim = st.total <= VICTIM_THRESHOLD;
+
+        // 計算上一局累加明細
+        let formulaHtml = '';
+        if (labeledRounds.length > 0) {
+          const sign = st.lastDelta >= 0 ? '+' : '';
+          const deltaColor = st.lastDelta > 0 ? 'text-emerald-400 font-bold' : (st.lastDelta < 0 ? 'text-rose-400 font-bold' : 'text-slate-400');
+          formulaHtml = `
+            <div class="mt-2 flex items-center justify-between text-[11px] text-slate-400 border-t border-slate-800/60 pt-1.5">
+              <span>${formatMoney(st.prevTotal)}</span>
+              <span class="${deltaColor}">${sign}${st.lastDelta}</span>
+            </div>
+          `;
+        } else {
+          formulaHtml = `<div class="mt-2 border-t border-slate-800/60 pt-1.5 text-[11px] text-slate-500 text-right">開局持平</div>`;
+        }
+
         return `
           <div onclick="selectPlayerAndJump(${st.idx})"
                class="glass-card relative cursor-pointer rounded-2xl p-3.5 transition active:scale-95 ${isVictim ? 'victim-alert' : ''}">
-            ${isLeader ? '<span class="absolute right-2.5 top-2.5 text-base" title="目前領先">👑</span>' : ''}
-            ${isVictim ? '<span class="absolute right-2.5 top-2.5 rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold text-white">苦主警報</span>' : ''}
-            <div class="flex items-center gap-2.5">
-              ${renderAvatar(st.name, 'h-11 w-11 text-sm')}
+            ${isLeader ? '<span class="absolute right-2.5 top-2 text-base" title="目前領先">👑</span>' : ''}
+            ${isVictim ? '<span class="absolute right-2.5 top-2 rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold text-white">苦主警報</span>' : ''}
+            
+            <div class="flex items-center gap-2">
+              ${renderAvatar(st.name, 'h-10 w-10 text-sm')}
               <div>
-                <div class="font-bold text-slate-100">${st.name}</div>
-                <div class="text-[11px] text-slate-400">胡 ${st.wins} / 放 ${st.fangQiang}</div>
+                <div class="font-bold text-slate-100 text-sm truncate w-24">${st.name}</div>
+                <div class="text-[10px] text-slate-400">胡 ${st.wins} / 放 ${st.fangQiang}</div>
               </div>
             </div>
-            <div class="mt-3 text-right text-2xl font-extrabold tracking-tight ${moneyColor(st.total)}">
+
+            ${formulaHtml}
+
+            <div class="mt-1 text-right text-2xl font-extrabold tracking-tight ${moneyColor(st.total)}">
               ${formatMoney(st.total)}
             </div>
           </div>
@@ -613,27 +693,39 @@
             borderColor: lineColor,
             backgroundColor: fillColor,
             borderWidth: 2.5,
-            pointRadius: 3.5,
+            pointRadius: st.historyCurve.length > 25 ? 2 : 3.5,
             pointBackgroundColor: lineColor,
             fill: true,
-            tension: 0.25
+            tension: 0.2
           }]
         },
         options: {
           responsive: true,
           maintainAspectRatio: false,
           plugins: {
-            legend: { display: false }
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                title: (items) => items[0].label,
+                label: (item) => `累計損益: ${item.parsed.y > 0 ? '+' : ''}${item.parsed.y} 元`
+              }
+            }
           },
           scales: {
             x: {
-              ticks: { color: '#94a3b8', font: { size: 10 }, maxRotation: 45 },
+              ticks: {
+                color: '#94a3b8',
+                font: { size: 10 },
+                maxRotation: 0,
+                autoSkip: true,
+                maxTicksLimit: 7  // 限制 X 軸刻度為 6-7 個，絕不擠爆
+              },
               grid: { color: 'rgba(148, 163, 184, 0.08)' }
             },
             y: {
               ticks: { color: '#94a3b8', font: { size: 10 } },
               grid: {
-                color: (ctx) => ctx.tick && ctx.tick.value === 0 ? 'rgba(248, 250, 252, 0.35)' : 'rgba(148, 163, 184, 0.08)'
+                color: (ctx) => ctx.tick && ctx.tick.value === 0 ? 'rgba(248, 250, 252, 0.3)' : 'rgba(148, 163, 184, 0.08)'
               }
             }
           }
